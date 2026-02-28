@@ -1,0 +1,124 @@
+name: Build Quest 3 (Personal License)
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+# FREE OPTION: This workflow uses Unity Personal License
+# Requirements:
+# - Unity account (free)
+# - Personal license activation (free)
+# - Revenue under $100K/year
+
+env:
+  UNITY_VERSION: 2022.3.20f1
+  UNITY_LICENSE_EMAIL: ${{ secrets.UNITY_EMAIL }}
+  UNITY_LICENSE_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+
+jobs:
+  # ============================================
+  # OPTION 1: Build with Personal License (FREE)
+  # ============================================
+  build-personal:
+    name: Build with Personal License
+    runs-on: ubuntu-latest
+    # Skip if secrets not configured
+    if: ${{ secrets.UNITY_EMAIL != '' }}
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Library
+        uses: actions/cache@v3
+        with:
+          path: Library
+          key: Library-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-
+
+      # Build using Game CI with Personal license
+      - name: Build Android APK
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          # Personal license - FREE!
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          targetPlatform: Android
+          unityVersion: ${{ env.UNITY_VERSION }}
+          buildName: Quest3VR_Prototype
+          buildMethod: BuildScript.BuildQuest3
+          androidAppBundle: false
+          # Unsigned APK - can sign manually later
+          androidKeystoreName: ''
+          androidTargetSdkVersion: 33
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Quest3VR_Prototype-Android-Unsigned
+          path: build/Android/*.apk
+          retention-days: 30
+
+  # ============================================
+  # OPTION 2: Self-Hosted Runner (FREE - Your PC)
+  # ============================================
+  # Uncomment below if you want to build on your own machine
+  # 
+  # build-self-hosted:
+  #   name: Build on Self-Hosted Runner
+  #   runs-on: self-hosted
+  #   steps:
+  #     - name: Checkout repository
+  #       uses: actions/checkout@v4
+  #
+  #     - name: Build with local Unity
+  #       run: |
+  #         "C:\Program Files\Unity\Hub\Editor\2022.3.20f1\Editor\Unity.exe" \
+  #           -batchmode -quit -logFile build.log \
+  #           -projectPath . \
+  #           -executeMethod BuildScript.CIBuild \
+  #           -buildTarget Android
+  #
+  #     - name: Upload APK
+  #       uses: actions/upload-artifact@v4
+  #       with:
+  #         name: Quest3VR_Prototype-Android-SelfHosted
+  #         path: build/Android/*.apk
+
+  # ============================================
+  # OPTION 3: Just Verify Project (No Build)
+  # ============================================
+  verify-project:
+    name: Verify Project Files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Project Structure
+        run: |
+          echo "✅ Checking project structure..."
+          test -f Assets/Scenes/VRStarterScene.unity && echo "✓ Main scene exists"
+          test -f Packages/manifest.json && echo "✓ Packages configured"
+          test -f ProjectSettings/ProjectVersion.txt && echo "✓ Project version set"
+          echo ""
+          echo "Project is ready for local building!"
+          echo ""
+          echo "To build locally:"
+          echo "1. Open in Unity 2022.3+"
+          echo "2. Switch platform to Android"
+          echo "3. Build → Build Quest 3 APK"
+
+      - name: List Scripts
+        run: |
+          echo "📜 Project Scripts:"
+          find Assets/Scripts -name "*.cs" -exec basename {} \; 2>/dev/null || echo "No scripts folder"

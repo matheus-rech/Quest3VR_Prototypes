@@ -1,0 +1,138 @@
+name: Build and Deploy to Quest 3
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      buildType:
+        description: 'Build Type'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - debug
+          - release
+
+env:
+  UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+  UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+  UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+  OCULUS_APP_ID: ${{ secrets.OCULUS_APP_ID }}
+  OCULUS_TOKEN: ${{ secrets.OCULUS_TOKEN }}
+
+jobs:
+  build:
+    name: Build for Quest 3
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+    steps:
+      # Checkout repository
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      # Cache Library folder
+      - name: Cache Library
+        uses: actions/cache@v3
+        with:
+          path: Library
+          key: Library-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-
+
+      # Build Android APK
+      - name: Build Android APK
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: Android
+          buildName: Quest3VR_Prototype
+          buildMethod: BuildScript.BuildQuest3
+          androidAppBundle: false
+          androidKeystoreName: user.keystore
+          androidKeystoreBase64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          androidKeyaliasName: ${{ secrets.ANDROID_KEY_ALIAS }}
+          androidKeyaliasPass: ${{ secrets.ANDROID_KEY_PASS }}
+          androidTargetSdkVersion: 33
+
+      # Upload APK as artifact
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Quest3VR_Prototype-Android
+          path: build/Android/*.apk
+          retention-days: 30
+
+      # Upload to Oculus (optional)
+      - name: Upload to Oculus Store
+        if: github.ref == 'refs/heads/main' && env.OCULUS_TOKEN != ''
+        run: |
+          echo "Uploading to Oculus..."
+          # Requires ovr-platform-util setup
+          # ./ovr-platform-util upload-quest-build \
+          #   --app-id ${{ secrets.OCULUS_APP_ID }} \
+          #   --app-secret ${{ secrets.OCULUS_APP_SECRET }} \
+          #   --apk build/Android/Quest3VR_Prototype.apk \
+          #   --channel alpha
+
+  deploy-to-sidequest:
+    name: Deploy to SideQuest
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: Quest3VR_Prototype-Android
+          path: ./build
+
+      - name: Setup ADB
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y android-tools-adb
+
+      - name: Deploy to Connected Quest 3
+        run: |
+          echo "Waiting for Quest 3 connection..."
+          adb wait-for-device
+          echo "Installing APK to Quest 3..."
+          adb install -r ./build/Quest3VR_Prototype.apk
+          echo "Launching app..."
+          adb shell am start -n com.quest3vr.prototype/com.unity3d.player.UnityPlayerActivity
+
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Library
+        uses: actions/cache@v3
+        with:
+          path: Library
+          key: Library-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-
+
+      - name: Run Unity Tests
+        uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          testMode: all

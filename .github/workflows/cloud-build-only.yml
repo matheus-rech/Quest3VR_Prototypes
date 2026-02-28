@@ -1,0 +1,123 @@
+name: ☁️ Cloud Build Only (No Local Unity Needed)
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      buildType:
+        description: 'Build Type'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - debug
+          - release
+
+# ============================================================
+# 🌐 CLOUD-ONLY BUILD - NO LOCAL UNITY INSTALLATION NEEDED
+# ============================================================
+# 
+# This workflow builds your Quest 3 app entirely in the cloud.
+# You only need ~50 MB storage for project files.
+#
+# Requirements:
+# - GitHub account (FREE)
+# - Unity Personal license (FREE)
+# - ~50 MB local storage
+#
+# NO Unity installation on your computer!
+# NO 10GB+ downloads!
+# NO powerful PC needed!
+#
+# ============================================================
+
+env:
+  UNITY_VERSION: 2022.3.20f1
+
+jobs:
+  # ============================================
+  # 🔨 BUILD APK IN CLOUD
+  # ============================================
+  build:
+    name: Build APK (Cloud)
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: 📥 Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: 💾 Cache Unity Library
+        uses: actions/cache@v3
+        with:
+          path: Library
+          key: Library-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-
+
+      - name: 🔨 Build Android APK
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        with:
+          targetPlatform: Android
+          unityVersion: ${{ env.UNITY_VERSION }}
+          buildName: Quest3VR_Prototype
+          buildMethod: BuildScript.BuildQuest3
+          androidAppBundle: false
+          androidTargetSdkVersion: 33
+          # Unsigned APK - you can sign later if needed
+
+      - name: 📤 Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 🥽 Quest3VR_Prototype-APK
+          path: build/Android/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: ✅ Build Summary
+        run: |
+          echo "=========================================="
+          echo "✅ BUILD COMPLETE!"
+          echo "=========================================="
+          echo ""
+          echo "📦 Download your APK from:"
+          echo "   GitHub → Actions → This run → Artifacts"
+          echo ""
+          echo "📱 Install to Quest 3:"
+          echo "   1. Enable Developer Mode on Quest 3"
+          echo "   2. Connect via USB"
+          echo "   3. Run: adb install -r Quest3VR_Prototype.apk"
+          echo "   4. Or use SideQuest"
+          echo ""
+          echo "🎮 Launch app on Quest 3"
+          echo "=========================================="
+
+  # ============================================
+  # 🔔 NOTIFY ON COMPLETION
+  # ============================================
+  notify:
+    name: Notify Build Complete
+    needs: build
+    runs-on: ubuntu-latest
+    if: always()
+    
+    steps:
+      - name: 📧 Build Status
+        run: |
+          if [ "${{ needs.build.result }}" == "success" ]; then
+            echo "🎉 BUILD SUCCESSFUL!"
+            echo ""
+            echo "Your APK is ready for download:"
+            echo "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          else
+            echo "❌ BUILD FAILED"
+            echo "Check logs: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          fi
